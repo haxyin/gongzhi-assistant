@@ -4,13 +4,22 @@
 
 **技术栈** · Python / FastAPI / Pydantic / React / TypeScript / Ant Design / SQLite / OpenClaw / 飞书
 
-## 项目演示
+## 实际部署与模型链路
+
+项目当时部署在 **浪潮云洲智能体盒子（iWSA0201）** 上。盒子运行教师工作台的前后端、SQLite 数据库和 OpenClaw 网关。课程资料在盒子上完成文本解析、OCR、向量化和检索。 [盒子部署说明](gongzhi-assistant/README.md#部署)
+
+知识库答疑、课程规划和教案生成由 FastAPI 后端发起。后端检索课程资料，并按模块策略对送入模型的文本进行脱敏。生成请求发送到**盒子上的 OpenClaw 网关**，由网关转发给配置的云端模型服务。 [网关客户端](gongzhi-assistant/edge/llm.py)
+
+## Windows 本地演示与截图
+
+下面的截图是在 Windows 上启动项目的 React 工作台和 FastAPI 后端后拍摄的。演示使用临时 SQLite 数据库，课程资料、账号和成绩均为虚构。
+
+- **知识库与教案**使用测试向量和预设的模型回复，展示资料入库、引用与教案编辑流程。演示未连接智能体盒子或云端模型。
+- **课堂互动与评级**通过本地 API 模拟飞书学生绑定和作答消息。答案归一化、判分、统计和评级分项由项目代码执行。
 
 **课堂作答统计** · 教师能看到班级参与情况、学生原始作答、归一化答案和判定结果。
 
 ![课堂作答统计，展示参与人数、逐人作答与判分](docs/screenshots/quiz.png)
-
-截图来自本地运行的工作台。课程资料、账号和成绩均为虚构，知识库与教案使用固定的演示模型输出。
 
 <details>
 <summary>知识库答疑与资料引用</summary>
@@ -44,7 +53,7 @@
 
 教师工作台通过服务接口声明各模块能力。知识库或模型服务不可用时，课堂作答和学生评级仍可使用本地数据库独立运行。作业批改目前保留页面与数据契约。 [服务接口](gongzhi-assistant/interfaces/) · [测试](gongzhi-assistant/tests/)
 
-## 本地运行
+## 本地启动
 
 需要 Python 3.10 或更新版本及 Node.js 22。以下命令从仓库根目录在 PowerShell 执行。
 
@@ -61,6 +70,6 @@ Pop-Location
 & .\.venv\Scripts\python.exe -m uvicorn web.backend.app:app --host 127.0.0.1 --port 8000
 ```
 
-启动后打开 `http://127.0.0.1:8000`。知识库与教案的完整流程需要边缘推理依赖、模型权重、文档解析工具和 OpenClaw 网关。 [部署与验证说明](gongzhi-assistant/README.md)
+启动后打开 `http://127.0.0.1:8000`。以上命令启动默认工作台，截图用的演示数据和测试替身由截图过程临时注入。接入知识库和教案的完整功能需要配置边缘推理依赖、模型权重、文档解析工具和 OpenClaw 网关。 [部署与验证说明](gongzhi-assistant/README.md)
 
 在 `gongzhi-assistant` 目录执行 `& .\.venv\Scripts\python.exe -m pytest -q` 可运行测试。
