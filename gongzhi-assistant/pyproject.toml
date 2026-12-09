@@ -1,0 +1,101 @@
+[project]
+name = "gongzhi-assistant"
+version = "0.1.0"
+description = "工智助手 — 高校教师 AI 助教"
+# ⚠️ 下限是 3.10，不是 3.11：
+# 目标盒子（浪潮云洲 iWSA0201 / Ubuntu 22.04）自带 Python 3.10.12。
+# 3.11+ 的 enum.StrEnum 由 contracts/_compat.py 垫平。
+# 相应的，新代码里不许出现 3.11+ 的写法：datetime.UTC / tomllib /
+# asyncio.TaskGroup / except* —— 开发机是 3.12，装了也照样跑，本地测试看不出来。
+requires-python = ">=3.10"
+
+dependencies = [
+    "pydantic>=2.7",
+]
+
+[project.optional-dependencies]
+# 教师 Web 控制台 —— 跑在盒子上，与 contracts 同源部署（见 实施计划-v3 §2c）
+web = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    # 知识库的上传接口是 multipart，FastAPI 靠它解析表单。
+    # 少了它，UploadFile 的接口会在**请求进来时**才 500，测试未必覆盖得到。
+    "python-multipart>=0.0.9",
+]
+
+# 盒子本地推理栈。**只有盒子需要装**——开发机上刻意不装（见 dev）。
+#
+# ⚠️ 2026-09-24 实测：本机是 x86（AMD Ryzen 5 3501U）+ Radeon 核显，**无 NPU**。
+# 原 `edge = [rknn-toolkit2, ...]`（RK3588 NPU）前提**已作废**，故改名 local。
+# 另：实测本地生成仅 5.15 tok/s，**生成走云端**，本地只担 OCR / Embedding。
+#
+# 文档解析**不在这里**：pdftotext / pdftoppm / soffice 盒子上一开始就有，
+# 走子进程，不引入 pypdf 之类的纯 Python 解析库（已实测，见 实施计划 M1）。
+local = [
+    "numpy>=1.26",
+    "onnxruntime>=1.19",
+    "tokenizers>=0.20",          # BGE-M3 的分词器，独立于 transformers
+    # RapidOCR 而不是 PaddleOCR：PaddlePaddle 运行时本身 1GB 起步，盒子扛不住。
+    # RapidOCR 只有 ONNX 模型（约 15MB），且与上面的 onnxruntime **共用一份运行时**。
+    "rapidocr-onnxruntime>=1.4",
+    "Pillow>=10",                # OCR 前的图像处理 / 页面转图
+]
+
+# 教案导出（`edge/export.py`）。**盒子和开发机都装**（见 dev 里的说明）。
+#
+# 为什么不用「零依赖 flat-ODF + soffice」那条路：`edge/parse.py` 的 soffice
+# 共用一份用户配置（`data/lo-profile`），注释明写「不要在别处再起第二个转换」，
+# 而且失败模式不是报错、是**「下一次转换就永久卡住」**。走 soffice 就得把导出
+# 排进那个单 worker 队列——老师点「导出」要等一份 60 页扫描件的 OCR（约 5 分钟）。
+# 加上「按需导出 + 将来套学校模板」本来就需要渲染库（soffice 做不了模板填充）。
+export = [
+    "python-pptx>=1.0",
+    "python-docx>=1.1",
+]
+
+# 开发与测试。★ **这里刻意不装模型栈**（onnxruntime / tokenizers /
+# rapidocr / Pillow —— 也就是那 568MB 的权重与运行时）。
+#
+# 这不是洁癖，是测试可跑性的约束：测试套件的约定是在开发机上跑，
+# 而假 embedder 可注入的设计就是为了让知识库测试在**没有模型**的机器上
+# 也能毫秒级跑完。dev 里一旦出现模型栈，这个约束就守不住了。
+#
+# ⚠️ 有两个例外，都写在这里，不要默默再加第三个：
+#
+# 1. **`numpy`** —— 不算模型栈：约 20MB、不带任何权重。
+#    而 `edge/index.py` 的缓存失效逻辑是整个知识库最容易写错的一处
+#    （版本号盖早盖晚，错了会让一份新入库的文档「永远搜不到」），
+#    只在盒子上测等于不测。所以它必须留在 dev 里。
+#
+# 2. **`export` 那三个包**（python-pptx / python-docx / lxml）。
+#    ⚠️ 这一条**明知故犯地破了上面那条规矩**，理由说清楚再破：
+#    - `python-pptx` 拖进 `Pillow`，而 Pillow 是被点名的模型栈之一。
+#      但它进 dev 是**被传递依赖带进来的**，不是我们主动装的 OCR 栈；
+#      `test_kb_imports.py` 的探针**按顶层模块名拦截**，PIL 装了也照样被拦，
+#      所以那条纪律测试的保证**一点没削弱**。
+#    - 导出是**唯一没法"用假实现测"的一环**：它的全部价值就是产出一个
+#      真能被 PowerPoint / Word 打开的文件。没有库就只能断言字节非空，
+#      那种测试对"导出的 ppt 打不开"这个真实故障完全无感。
+#      所以它必须在开发机上用**同一个库读回来**测（见 test_lesson_export.py）。
+dev = [
+    "pytest>=8",
+    "httpx>=0.27",               # fastapi.testclient.TestClient 依赖它
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "python-multipart>=0.0.9",
+    "numpy>=1.26",               # 只为让 edge/index.py 能在本机被测
+    "python-pptx>=1.0",          # 只为让 edge/export.py 能在本机被测
+    "python-docx>=1.1",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+# ⚠️ edge 必须在这里。少了它，打包（以及 deploy.sh 之外的任何 pip install）
+# 会静默漏掉整个边缘推理层，而 import 失败要等到运行时才暴露。
+include = ["contracts*", "interfaces*", "edge*", "web*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,12 @@
+{
+  "name": "助教概况",
+  "description": "助教·聚合速览：回答「我们班评级怎么样了」「有几批要复核」这类总体情况的问题。只给计数，不含个体学生信息。",
+  "version": "0.1.0",
+  "category": "教育",
+  "keywords": ["助教概况", "助教概览", "聚合速览", "评级情况", "待复核"],
+  "scripts": { "run": "./scripts/main.py" },
+  "parameters": {},
+  "output": {},
+  "channels": [],
+  "permissions": []
+}

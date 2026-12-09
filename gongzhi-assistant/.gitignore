@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# 本地数据 —— 绝不应提交（学生作业、课堂音视频、脱敏映射表）
+data/
+*.wav
+*.mp4
+*.jpg
+mapping*.json
+
+# 模型权重。★ 忽略整个目录，不是 `models/*.onnx`：
+# BGE-M3 落在 `models/bge-m3/onnx/model_int8.onnx`，只忽略顶层 *.onnx
+# **匹配不到它**——一份 568MB 的权重会跟着提交进去。
+# 权重是在盒子上单独放的（见 deploy.sh 的模型检查那一步），不属于仓库。
+models/

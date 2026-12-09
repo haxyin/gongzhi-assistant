@@ -1,0 +1,97 @@
+[Unit]
+Description=工智助手 · 教师 Web 控制台
+Documentation=file:/home/inspur/gongzhi/README.md
+# 等网络真正就绪再起：首页那张「生成能力」卡片开机即探测云端模型，
+# 网络没起来会直接显示不可用，老师一打开页面就以为设备坏了。
+After=network-online.target
+Wants=network-online.target
+
+# ── 崩溃循环的上限 ──────────────────────────────────────────────
+# 知识库的入库 worker 会调用外部解析器（soffice / pdftoppm）。如果某一份文档
+# 能让它段错误，systemd 会重启进程 → 重新认领 → 再次段错误，无限循环，
+# 而盒子上还跑着厂商的服务。所以要有次数上限。
+#
+# 应用层已经有一道防线：`edge/ingest.py` 的 `attempts` 到 `MAX_ATTEMPTS`（3）
+# 就把那份文档判 failed（★ 必须是**取走时**就 +1，因为段错误时「失败」那行
+# 代码根本没机会跑）。这里这一层防的是「连进程本身都起不来」。
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=inspur
+Group=inspur
+WorkingDirectory=/home/inspur/gongzhi
+
+# 日志不缓冲，journalctl 才能实时看到——盒子排障全靠它
+Environment=PYTHONUNBUFFERED=1
+
+# ── 线程数必须夹住（★ 实测 1.7 倍性能差异）──────────────────────
+# 盒子是 4 核 8 线程的 Zen+，超线程互相抢资源。ONNX Runtime 默认按
+# **逻辑核数**（8）开线程，实测 BGE-M3 慢 1.7 倍、OCR 慢 1.55 倍。
+# 代码里已经显式设了 `intra_op_num_threads=6`（见 edge/embedder.py 的
+# docstring），这里再设一遍是给 numpy/OpenBLAS 兜底——它们看的是环境变量，
+# 不看 onnxruntime 的会话选项。**纯配置、零依赖的 1.7 倍，两处都要有。**
+Environment=OMP_NUM_THREADS=6
+Environment=OPENBLAS_NUM_THREADS=6
+
+# ── 上传的临时目录（★ 不设这条，一份大教材会打爆内存）──────────
+# Starlette 收 multipart 时，大于 1MB 的部分会 spool 到 `TMPDIR` 下的临时文件。
+# 本 unit 开了 `PrivateTmp=true`，所以 `/tmp` 是**这台服务的私有 tmpfs**，
+# 也就是内存：一份 300MB 的教材会先占 300MB 内存再写进数据目录。
+# 8GB 的盒子（模型常驻 1.4GB）经不起这么来几次。
+# 指到数据目录下就不再有这个问题——它是磁盘。
+Environment=TMPDIR=/home/inspur/gongzhi/data/tmp
+
+# 单进程。4 核 8GB 的盒子上多 worker 只会抢内存，FastAPI 本身是异步的。
+# ⚠️ 入库流水线是**单线程**跑的（`edge/ingest.py` 的模块 docstring 说了原因：
+# soffice 共用一份用户配置、OCR 已经由推理锁串行化），多起 worker 不会加速，
+# 反而会让多个进程同时抢那份配置。
+ExecStart=/home/inspur/gongzhi/venv/bin/uvicorn web.backend.app:app \
+    --host 0.0.0.0 --port 8000 --workers 1 --log-level info
+
+Restart=on-failure
+RestartSec=5
+
+# ── 给两个 worker 留出收尾时间 ──────────────────────────────────
+# 关机时应用会等 worker 停：一次 OCR 是 5.2 秒级，日志里能看到
+# `STOP_TIMEOUT` = 30 秒。systemd 默认只给 90 秒，看起来够——
+# 但**必须显式写**：默认值的语义是「终止服务」，到点 SIGKILL。
+# 万一 worker 卡在一次大解析里，硬杀会留下半个文件（下次启动的
+# `reconcile_startup` + `sweep_orphan_files` 能收拾，但没必要每次都来一遍）。
+#
+# ★ 2026-09-28 从 60 提到 70：现在有**两个** worker 要停
+#   （知识库入库 + 教案生成），`app.py` 的 lifespan 里**串行** join 两个，
+#   各 30 秒上限，一共 60 秒——正好等于原来的值，也就是**卡着线**。
+#   教案那边多出来的这一层是因为它的 `stop()` 还有个 30 秒的
+#   `STOP_TIMEOUT`（一次生成最多 180 秒，等满会让重启看起来像卡死）。
+#   留 10 秒余量：低于 65 就有可能在收尾写库时吃到 SIGKILL。
+TimeoutStopSec=70
+
+# ── 内存上限 ────────────────────────────────────────────────────
+# 只设 Max 不设 High：High 会让内核提前回收，而模型占的 830MB 是**热**的，
+# 回收它等于把内存换成了延迟。
+#
+# 4G 的算法：两个模型常驻峰值 1361MB（实测）+ 一份文档的解析中间态
+# （整页 PNG 最大约 20MB、OCR 张量若干）+ Python 堆。
+# 超了让**我们这个服务**被 OOM 掉并重启，而不是把整台盒子（含浪潮的
+# 服务）拖死——这个教训是实测换来的：同时开 5 个 ONNX 会话（4GB+）
+# 直接把盒子打爆，SSH 被重置。
+MemoryMax=4G
+
+# CPU 权重**刻意不设**（默认 100）。
+# 盒子上跑着厂商的服务，其中 sunloginclient 常驻吃满一个核——那多半是
+# 浪潮自己的远程维护通道。把我们的权重调高会让 OCR 快一点，代价是
+# 可能饿死他们。这台设备不是我们的，默认权重是这里唯一体面的选择。
+
+# ── 加固 ────────────────────────────────────────────────────
+# ⚠️ 这条服务**已经不是只读展示**了：知识库会收上传、往数据目录写原件与
+#    SQLite、还要调 soffice/pdftoppm 起子进程。下面这些限制仍然成立，
+#    因为它们限制的是系统目录，不是它自己的数据目录。
+# 注意：**没有** 开 ProtectHome —— 数据目录在 /home/inspur/gongzhi/data。
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

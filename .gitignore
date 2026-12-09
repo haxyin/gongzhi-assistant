@@ -1,0 +1,43 @@
+# Local project records, trial data, and platform experiments
+/试用数据/
+/box-skills/
+/备课模块-MVP实施计划.md
+/高校教师版-实施计划-v2.md
+/技术方案-三模块.md
+/决策记录-PRD对齐.md
+/可行性分析-把工作台搬上平台.md
+/课程教案-原理与使用说明.md
+/评审材料-*.md
+/实施计划-*.md
+/项目复盘与技术学习-工智助手.md
+/需求文档-原始提取.txt
+/需求文档修订建议-V1.0到V1.1.md
+/原理-备课与作业答疑.md
+/智慧阅卷系统-*.md
+/_*
+/box-discover.py
+/box-probe.sh
+/gongzhi-assistant/tools/_mutate_*.py
+/gongzhi-assistant/tools/probe-*.py
+
+# Local settings and secrets
+/box-agents/*/workbench.url
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Development and runtime output
+__pycache__/
+.ruff_cache/
+node_modules/
+dist/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*

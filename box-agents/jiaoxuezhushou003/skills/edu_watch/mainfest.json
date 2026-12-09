@@ -1,0 +1,12 @@
+{
+  "name": "待办哨兵",
+  "description": "助教·待办哨兵：检查有没有新的待复核导入批次、待裁决申诉。只在待办发生变化时才有输出。",
+  "version": "0.1.0",
+  "category": "教育",
+  "keywords": ["待办", "待复核", "待裁决", "提醒"],
+  "scripts": { "run": "./scripts/watch_pending.py" },
+  "parameters": {},
+  "output": {},
+  "channels": [],
+  "permissions": []
+}
